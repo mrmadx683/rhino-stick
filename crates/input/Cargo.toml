@@ -1,0 +1,15 @@
+[package]
+name = "rhino-input"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+rhino-core = { path = "../core" }
+hidapi = "2"
+thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_HumanInterfaceDevice"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "hid-dump"
+version = "0.1.0"
+edition = "2021"
+description = "HID inventory and report-descriptor inspector for the X-55 Rhino"
+
+[[bin]]
+name = "hid-dump"
+path = "src/main.rs"
+
+[dependencies]
+hidapi = "2"
+rhino-input = { path = "../../crates/input" }
+
+[lints]
+workspace = true
