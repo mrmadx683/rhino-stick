@@ -1,0 +1,17 @@
+# Cargo build output: ~2 GB of regenerable debug artifacts (PDBs, rlibs,
+# incremental checkpoints). Never commit this.
+/target
+/Rhino/
+/Rhino.zip
+/.publish-work/
+/profiles.json
+
+# Editor / OS noise
+*.swp
+.idea/
+.vscode/
+Thumbs.db
+
+# Local-only notes and captures
+*.log
+notes/
