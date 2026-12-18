@@ -4,8 +4,6 @@ Rhino is a Windows desktop app for the X-55 stick and throttle. Monitor all 11 a
 
 **[Download Rhino beta for Windows x64](https://github.com/mrmadx683/rhino-stick/releases/download/v0.1.0-beta.1/Rhino.zip)** · [Release notes](https://github.com/mrmadx683/rhino-stick/releases)
 
-**Known issue** — A user reported losing keyboard input across Windows while playing War Thunder with shortcuts enabled. The cause remains unconfirmed. If typing stops, use the mouse to click **Stop shortcuts**, then try typing in Notepad. If necessary, exit Rhino and test again before reconnecting the keyboard.
-
 ## Getting started
 
 1. Extract **Rhino.zip** to a writable folder. The GitHub source archives do not include the Windows executables.
