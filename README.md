@@ -96,3 +96,22 @@ cargo build --release -p rhino-app -p rhino-gui
 ```
 
 The stick is USB 0738:2215 and the throttle is 0738:A215. MI_00 carries game input, MI_02 handles control requests, and MI_01 carries bulk curve uploads. The settings bridge delegates the upload protocol to the original AxisCurveManager. No custom kernel driver or firmware changes are required.
+
+
+### Experimental direct reads and offline curves
+
+Build the CLI from this branch with `cargo build --release -p rhino-app`.
+Close other X-55 settings tools and run from the repository root:
+
+```powershell
+.\target\release\rhino.exe hid-read stick_x --out stick-x.json
+.\target\release\rhino.exe curve-table stick_x --settings stick-x.json --out stick-x.bin
+```
+
+The first command sends a read request over MI_02 without loading the Saitek
+assemblies. It needs an accessible control interface. The second runs offline
+and creates a big-endian sample table (131072 bytes for Stick X). Use the same
+axis for both commands, since the JSON has no axis identifier. Both commands
+refuse to overwrite files. Neither changes settings or saves to EEPROM.
+The table is experimental and has not been verified against a hardware capture.
+The GUI and native-apply still use the original settings bridge.

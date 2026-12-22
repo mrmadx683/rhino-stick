@@ -1,5 +1,6 @@
 //! Bridge to the installed X-55 driver and original axis curve manager.
 //! A short-lived STA process owns the vendor objects for one transaction.
+pub mod x55;
 use crate::AxisSource;
 use serde::{Deserialize, Serialize};
 use std::io::Write;

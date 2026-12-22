@@ -18,6 +18,8 @@ usage:
                               read or set live LED brightness in percent
   rhino run [options]         monitor physical HID values and buttons
   rhino buttons [options]     monitor physical button changes and MODE dial
+  rhino hid-read SOURCE [--out PATH]   query MI_02 directly without vendor software
+  rhino curve-table SOURCE --settings PATH --out FILE   generate offline bulk data
   rhino native-read SOURCE [--out PATH]
                               print device settings as JSON or save a new file
   rhino native-apply SOURCE --settings PATH --confirm
@@ -55,7 +57,9 @@ fn main() -> ExitCode {
     let result = match command {
         "list-devices" => list_devices(),
         "led" => led(rest),
-        "native-read" => native_read(rest),
+        "native-read" => native_read(rest, false),
+        "hid-read" => native_read(rest, true),
+        "curve-table" => curve_table(rest),
         "native-apply" => native_apply(rest),
         "run" => monitor(rest, false),
         "buttons" => monitor(rest, true),
@@ -144,14 +148,39 @@ fn source_arg(args: &[String]) -> Result<AxisSource, String> {
     AxisSource::parse(name).ok_or_else(|| format!("unknown control: {name}"))
 }
 
-fn native_read(args: &[String]) -> Result<(), String> {
+fn curve_table(args: &[String]) -> Result<(), String> {
+    let source = source_arg(args)?;
+    let [flag, path, out, dest] = &args[1..] else {
+        return Err("Expected --settings PATH --out FILE".into());
+    };
+    if flag != "--settings" || out != "--out" {
+        return Err("Expected --settings PATH --out FILE".into());
+    }
+    let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let settings =
+        serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+    let bytes = native::x55::Axis::new(source)?.table(&settings)?;
+    let mut file = std::fs::File::create_new(dest).map_err(|e| format!("{dest}: {e}"))?;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
+    println!(
+        "Generated {} bytes for {source} offline. No device accessed.",
+        bytes.len()
+    );
+    Ok(())
+}
+
+fn native_read(args: &[String], direct: bool) -> Result<(), String> {
     let source = source_arg(args)?;
     let path = match &args[1..] {
         [] => None,
         [flag, path] if flag == "--out" => Some(path),
-        _ => return Err("usage: rhino native-read SOURCE [--out PATH]".into()),
+        _ => return Err("usage: rhino [hid-read|native-read] SOURCE [--out PATH]".into()),
     };
-    let json = native::read(source)?;
+    let json = if direct {
+        serde_json::to_string(&rhino_input::curve::read(source)?).map_err(|e| e.to_string())?
+    } else {
+        native::read(source)?
+    };
     if let Some(path) = path {
         let mut file = std::fs::OpenOptions::new()
             .create_new(true)

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use hidapi::{HidApi, HidDevice};
 use thiserror::Error;
 
+pub mod curve;
 pub mod descriptor;
 pub mod lighting;
 #[cfg(windows)]
