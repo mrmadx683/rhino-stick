@@ -27,33 +27,44 @@ To check the controllers without starting the graphics interface, open a termina
 
 ## Driver setup
 
-Game input works without WinUSB. To apply hardware curves and dead zones, set up WinUSB on **MI_01** for each controller you want to adjust.
+**Just want to fly?** If your axes and buttons work in Windows, bind the stick and throttle in your game. You can skip driver setup. WinUSB is only needed to apply hardware curves, dead zones and saturation.
 
-### 1. Check game input
+### 1. Check that Windows sees your controls
 
-Open **Setup help** and move each connected controller. **Receiving input** means Rhino is getting reports from that controller. Choose **Game Controllers** to test the axes and buttons in Windows. Lighting and hardware curves use separate interfaces.
+1. Plug in the stick, throttle or both. Open **Rhino → Setup help**.
+2. Move the stick and both throttle levers. **Connected. Move a control to test.** means Rhino is waiting for input. Look for **Receiving input** on each controller you plugged in.
+3. Select **Game Controllers**, choose the X-55 stick or throttle, then open **Properties → Test**. Move an axis and press a button. Repeat for the other controller if connected.
 
-![Setup help showing both controllers receiving input and the Game Controllers button](docs/images/setup-help.png)
+![Setup help with Native driver setup at the top, the stick receiving input and the throttle waiting for movement](docs/images/setup-help.png)
 
-### 2. Check the driver for the feature you need
+If a controller is missing, close other controller tools, plug it directly into the PC and click **Check again**. If it still doesn't respond, check **MI_00** below.
 
-Close games and stop shortcuts. Scroll to the top of **Setup help** and select **Native driver setup**. The scan is read-only. Find your device under **X-55 Stick** or **X-55 Throttle**.
+### 2. Find the row for the feature you need
 
-| If you need… | Check this row | Windows driver |
+Open **Setup help → Native driver setup**. Scroll to the top of Setup help if you can't see the button. Opening the list only checks drivers. Find **X-55 STICK** or **X-55 THROTTLE** first, then choose the row in that section.
+
+| What you want to do | Row to check | Button to use if offered |
 | --- | --- | --- |
-| Axes and buttons in games | MI_00 · Game input | Microsoft HID |
-| Hardware curve and dead zone changes | MI_01 · Hardware curves | WinUSB |
-| LED control and curve readings | MI_02 · LEDs & control | Microsoft HID |
+| Get axes and buttons working in games | MI_00 · Game input | **Set up Microsoft HID** |
+| Apply curves, dead zones or saturation | MI_01 · Hardware curves | **Set up WinUSB** |
+| Adjust LEDs or read current curves | MI_02 · LEDs & control | **Set up Microsoft HID** |
 
-![Native driver setup showing Ready rows for the stick and throttle and available rollback buttons](docs/images/driver-setup.png)
+**Ready means you're done with that row.** In this example, both controllers are fully set up. Scroll down if you can't see **Rescan**.
 
-The visible rows are already **Ready**. Leave them alone. **Roll back** means a backup is available. The numbered INF filenames vary by PC. Scroll down to see the throttle’s **MI_02** row and **Rescan**.
+![Native driver setup showing all three rows Ready for each controller and Rescan at the bottom](docs/images/driver-setup.png)
 
-### 3. Switch a driver if needed
+### 3. Change only the row that needs setup
 
-Choose **Set up** on the affected row and approve the Windows prompt. Rhino verifies the device and saves a local backup before switching one interface. If prompted, unplug just that controller, wait five seconds, reconnect it to the same port and click **Rescan**. Windows may need a restart if the old driver stays loaded.
+1. Close games and stop Rhino shortcuts. For example, to apply a stick dead zone, find **X-55 STICK → MI_01** and click **Set up WinUSB** if offered. Leave the throttle alone unless you want to configure it too.
+2. Approve the Windows prompt. Rhino backs up the current driver selection before switching. Keep the controller plugged in while it works.
+3. If Rhino requests a reconnect, unplug **only that controller**, wait five seconds and reconnect it to the same USB port. Click **Rescan** and check for **Ready**. If Windows requests a restart, save your work first.
+4. For hardware curves, open **Device curves**, select an axis and click **Read from device**. Look for **WinUSB ready**. For game input, repeat the Windows test in step 1.
 
-**Roll back** restores the previous binding using the original port and matching package in the Windows Driver Store. A previously blocked driver may still be blocked. Rolling back to **none** removes WinUSB and resets that interface's settings. Rhino skips unknown drivers, duplicate matches and conflicting USB registrations.
+If the row isn't **Ready** and there's no **Set up** button, check the message on that row. Rhino skips unknown drivers, duplicate devices and conflicting registrations. Don't change a USB hub or parent device.
+
+### Undo a driver change
+
+Use **Roll back** only to undo a previous change. Reconnect the controller to the original USB port and choose **Roll back** on the same row. The original driver package must still be installed, and Windows may still block an older driver. **Roll back · none** removes WinUSB and resets that interface's settings.
 
 ## Button shortcuts
 
