@@ -1568,8 +1568,10 @@ dependencies = [
 
 [[package]]
 name = "rhino-gui"
-version = "0.1.0"
+version = "1.0.15"
 dependencies = [
+ "cc",
+ "crc32fast",
  "eframe",
  "hidapi",
  "rhino-core",
@@ -1585,6 +1587,7 @@ version = "0.1.0"
 dependencies = [
  "hidapi",
  "rhino-core",
+ "serde_json",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
 ]

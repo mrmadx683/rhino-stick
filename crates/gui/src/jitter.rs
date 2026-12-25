@@ -12,17 +12,10 @@ const WINDOW: Duration = Duration::from_secs(4);
 mod tests {
     use super::*;
     #[test]
-    fn isolated_outliers_do_not_expand_band_or_block_real_motion() {
+    fn isolated_outliers_do_not_expand_band() {
         let band = Band::measure(&[99, 101, 99, 65535, 100, 99, 101, 100, 99]);
         assert_eq!((band.min, band.max), (99, 65535));
         assert_eq!((band.low, band.high), (99, 101));
-        let mut f = Filter::default();
-        for value in [100, 101, 99, 65535, 100, 99, 101, 100] {
-            assert_eq!(f.push(value, band, 65535, Instant::now()), 100);
-        }
-        f.push(4000, band, 65535, Instant::now());
-        assert_eq!(f.push(4000, band, 65535, Instant::now()), 4000);
-        assert_eq!(f.push(4001, band, 65535, Instant::now()), 4000);
     }
     #[test]
     fn scan_counts_real_reports_only_and_skips_deliberate_travel() {
@@ -38,14 +31,18 @@ mod tests {
                     ..Default::default()
                 },
             );
-            monitor.tick([0; 11]);
+            monitor.tick();
         }
         monitor.finish();
         assert_eq!(monitor.bands[0].count, 20);
         assert_eq!(monitor.bands[3].count, 0);
-        assert!(!monitor.enabled[0] && monitor.enabled[1] && !monitor.enabled[2]);
+        assert!(
+            !monitor.bands[0].reviewable(0)
+                && monitor.bands[1].reviewable(1)
+                && !monitor.bands[2].reviewable(2)
+        );
         monitor.invalidate(1);
-        assert!(!monitor.enabled[1]);
+        assert!(!monitor.bands[1].valid(1));
     }
     #[test]
     fn estimates_only_near_hardware_rest_and_respects_saturation() {
@@ -104,11 +101,11 @@ impl Band {
     fn valid(self, i: usize) -> bool {
         self.count >= 5 && self.high - self.low <= (MAX[i] / 10).max(1)
     }
-    fn midpoint(self) -> i32 {
-        (self.low + self.high + 1) / 2
+    fn reviewable(self, i: usize) -> bool {
+        i < 9 && self.valid(i) && self.low != self.high
     }
     pub fn suggest(self, i: usize, s: &Settings) -> Result<f64, &'static str> {
-        if !self.valid(i) || self.low == self.high {
+        if !self.reviewable(i) {
             return Err("No sustained jitter to correct.");
         }
         // Normalized S curves have a center dead band, J curves start at zero.
@@ -126,36 +123,9 @@ impl Band {
         };
         let suggested = ((s.deadband + fraction * 100.) * 10.).ceil() / 10.;
         if suggested > 15. || suggested >= s.x_saturation {
-            return Err("The readings are too far from the curve’s rest point. A hardware dead band would remove too much travel. Use the local filter or measure again at rest.");
+            return Err("The readings are too far from the curve’s rest point. A hardware dead band would remove too much travel. Measure again at rest.");
         }
         Ok(suggested)
-    }
-}
-
-#[derive(Default)]
-struct Filter {
-    history: Option<[i32; 2]>,
-    output: Option<i32>,
-    last: Option<Instant>,
-}
-impl Filter {
-    fn push(&mut self, raw: i32, band: Band, max: i32, now: Instant) -> i32 {
-        let center = band.midpoint();
-        let [a, b] = self.history.unwrap_or([center; 2]);
-        self.history = Some([b, raw]);
-        self.last = Some(now);
-        let x = median(a, b, raw);
-        let prev = self.output.unwrap_or(center);
-        let span = band.high - band.low;
-        let value = if (band.low..=band.high).contains(&x) {
-            center
-        } else if x == 0 || x == max || prev == center || (x - prev).abs() > span {
-            x
-        } else {
-            prev
-        };
-        self.output = Some(value);
-        value
     }
 }
 
@@ -164,18 +134,15 @@ pub struct Monitor {
     start: Option<Instant>,
     samples: [Vec<i32>; 11],
     bands: [Band; 11],
-    filters: [Filter; 11],
-    enabled: [bool; 11],
     message: String,
 }
 
 impl Monitor {
     pub fn invalidate(&mut self, axis: usize) {
         self.interrupt();
-        self.enabled[axis] = false;
         self.bands[axis] = Band::default();
         self.message = format!(
-            "{} changed. Measure again to update its filter.",
+            "{} changed. Measure again to estimate its dead zone.",
             NAMES[axis]
         );
     }
@@ -184,21 +151,16 @@ impl Monitor {
             self.message =
                 "Measurement interrupted. Try again when the controllers are idle.".into();
         }
-        self.filters = Default::default();
     }
     pub fn report(&mut self, kind: DeviceKind, inputs: &Inputs) {
         let range = match kind {
             DeviceKind::Stick => 0..3,
             DeviceKind::Throttle => 3..11,
         };
-        let now = Instant::now();
         for i in range {
             let raw = AxisSource::ALL[i].sample(inputs);
             if self.start.is_some() {
                 self.samples[i].push(raw);
-            }
-            if self.enabled[i] {
-                self.filters[i].push(raw, self.bands[i], MAX[i], now);
             }
         }
     }
@@ -208,39 +170,22 @@ impl Monitor {
         for (i, samples) in self.samples.iter().enumerate() {
             let band = Band::measure(samples);
             self.bands[i] = band;
-            self.enabled[i] = band.valid(i) && band.min != band.max;
-            if self.enabled[i] {
+            if band.reviewable(i) {
                 count += 1;
             }
         }
-        self.filters = Default::default();
-        self.message = format!("Scan complete   ·   {count} local filters enabled");
+        self.message = format!("Scan complete   -   {count} axes to review");
     }
-    pub fn tick(&mut self, raw: [i32; 11]) -> [i32; 11] {
+    pub fn tick(&mut self) {
         if self.start.is_some_and(|time| time.elapsed() >= WINDOW) {
             self.finish();
         }
-        let now = Instant::now();
-        std::array::from_fn(|i| {
-            if !self.enabled[i] {
-                return raw[i];
-            }
-            let f = &mut self.filters[i];
-            // The throttle can stop sending immediately after a single change.
-            // Settle that final value without counting cached ticks as samples.
-            if f.last
-                .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(20))
-            {
-                f.push(raw[i], self.bands[i], MAX[i], now);
-            }
-            f.output.unwrap_or(raw[i])
-        })
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snapshot, busy: bool) -> Option<(usize, Band)> {
         let mut clicked = None;
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Anti-jitter").strong().size(24.));
+            ui.label(RichText::new("Measure jitter").strong().size(24.));
             if let Some(start) = self.start {
                 ui.add(
                     egui::ProgressBar::new((start.elapsed().as_secs_f32() / 4.).min(1.))
@@ -262,7 +207,7 @@ impl Monitor {
                     self.start = Some(Instant::now());
                     self.message.clear();
                 }
-                if ui.button("Reset filters").clicked() {
+                if ui.button("Clear scan").clicked() {
                     *self = Self::default();
                 }
             }
@@ -279,8 +224,15 @@ impl Monitor {
             .min_col_width(41.)
             .show(ui, |ui| {
                 for h in [
-                    "Control", "Reports", "Min", "Max", "Span", "Travel", "Raw", "Filtered",
-                    "Local", "In games",
+                    "Control",
+                    "Reports",
+                    "Min",
+                    "Max",
+                    "Span",
+                    "Travel",
+                    "Raw",
+                    "Status",
+                    "Dead zone",
                 ] {
                     if h == "Travel" && !show_span {
                         continue;
@@ -325,12 +277,8 @@ impl Monitor {
                     }
                     let label = |v: i32| if synced { v.to_string() } else { "—".into() };
                     ui.monospace(label(s.raw[i]));
-                    ui.colored_label(AQUA, RichText::new(label(s.filtered[i])).monospace());
-                    if !scanning && band.valid(i) && band.max != band.min {
-                        let status = if self.enabled[i] { "On" } else { "Off" };
-                        if ui.checkbox(&mut self.enabled[i], status).changed() {
-                            self.filters[i] = Filter::default();
-                        }
+                    if !scanning && band.valid(i) && band.low != band.high {
+                        ui.colored_label(AQUA, "Noise");
                     } else if !scanning && n >= 5 && !band.valid(i) {
                         ui.colored_label(GOLD, "Moved");
                     } else {
@@ -347,7 +295,7 @@ impl Monitor {
                             },
                         );
                     }
-                    if i < 9 && !scanning && band.valid(i) && band.low != band.high && synced {
+                    if !scanning && band.reviewable(i) && synced {
                         if ui
                             .add_enabled(!busy, egui::Button::new("Review dead band"))
                             .clicked()
@@ -362,8 +310,13 @@ impl Monitor {
             });
         ui.add_space(12.);
         ui.separator();
-        ui.label("Local filters smooth the preview for this session. To change game input, review a hardware dead band.");
-        ui.colored_label(MUTED,"S curves filter near center. J curves filter near minimum. Reset filters leaves hardware settings unchanged.");
+        ui.label(
+            "Review a dead zone for the native response table. Scanning never changes the device.",
+        );
+        ui.colored_label(
+            MUTED,
+            "S curves use the center. J curves use the minimum. Keep controls at rest.",
+        );
         ui.small("A stationary throttle can stay silent. Scans skip axes with fewer than five samples or over 10% sustained travel.");
         clicked
     }

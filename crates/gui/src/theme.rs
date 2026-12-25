@@ -202,6 +202,49 @@ fn status(ui: &mut Ui, name: &str, present: bool, live: bool) {
 }
 
 impl RhinoApp {
+    fn driver_bar(&mut self, ui: &mut Ui, s: &Snapshot) {
+        let missing = !s.stick || !s.throttle;
+        let pending = self
+            .reconnect_requested
+            .is_some_and(|(n, _)| n == s.driver_checks);
+        if self
+            .reconnect_requested
+            .is_some_and(|(_, t)| t.elapsed().as_secs() >= 4)
+        {
+            self.reconnect_requested = None;
+        }
+        if !missing && self.center_tab != 0 && self.reconnect_requested.is_none() {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            let ready = !self.hardware.busy() && s.calibration.is_none() && !pending;
+            if ui.add_enabled(ready, Button::new("Reconnect X-55"))
+                .on_hover_text("Check Windows for both game controllers again. No drivers are installed or changed.")
+                .clicked() {
+                self.shared.reconnect();
+                self.reconnect_requested=Some((s.driver_checks,std::time::Instant::now()));
+            }
+            if pending || s.driver_checks==0 {
+                ui.colored_label(MUTED,"Checking Windows game controllers…");
+            } else if missing {
+                for (i,(name,connected)) in [("Stick",s.stick),("Throttle",s.throttle)].into_iter().enumerate(){
+                    if !connected {
+                        let label=match s.driver_codes[i] {
+                            Some(52)=>format!("{name} driver signature blocked (Code 52)"),
+                            Some(code)=>format!("{name} driver error (Code {code})"),
+                            None=>format!("Waiting for {name}"),
+                        };
+                        ui.colored_label(GOLD,label);
+                    }
+                }
+                ui.small("Retrying automatically");
+            } else {
+                ui.colored_label(AQUA,"Both game-input drivers connected");
+                ui.small("Connects automatically on launch");
+            }
+        });
+    }
+
     pub fn top_bar(&mut self, ui: &mut Ui, s: &Snapshot) {
         egui::Panel::top("heading")
             .frame(
@@ -231,6 +274,9 @@ impl RhinoApp {
                     ui.add_space(18.);
                     status(ui, "Stick", s.stick, s.stick_synced);
                     status(ui, "Throttle", s.throttle, s.throttle_synced);
+                    if ui.button("Setup help").clicked() {
+                        self.setup_open = true;
+                    }
                     let mut state = self.shared.shortcuts.lock().unwrap();
                     if state.enabled
                         && self.center_tab != 2
@@ -238,6 +284,7 @@ impl RhinoApp {
                     {
                         state.enabled = false;
                     }
+                    drop(state);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.;
                         for i in (0..3).rev() {
@@ -256,6 +303,7 @@ impl RhinoApp {
                         ui.label(RichText::new("MODE  ").monospace().size(12.).color(MUTED));
                     });
                 });
+                self.driver_bar(ui, s);
                 if let Some(message) = &s.error {
                     ui.colored_label(GOLD, message);
                 }
@@ -263,14 +311,14 @@ impl RhinoApp {
                     ui.spacing_mut().item_spacing.x = 12.;
                     for (id, title, width) in [
                         (2, "Button shortcuts", 162.),
-                        (4, "Anti-jitter", 120.),
-                        (3, "LED lighting", 137.),
-                        (0, "Device settings", 156.),
                         (1, "Preview & calibration", 195.),
+                        (3, "LED lighting", 137.),
+                        (4, "Measure jitter", 152.),
+                        (0, "Device curves", 151.),
                     ] {
                         let (r, resp) = ui.allocate_exact_size(vec2(width, 39.), Sense::click());
                         let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-                        if resp.clicked() {
+                        if resp.clicked() && !self.hardware.writing() {
                             self.center_tab = id;
                         }
                         let active = id == self.center_tab;

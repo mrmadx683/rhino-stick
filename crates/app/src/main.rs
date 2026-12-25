@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use hidapi::HidApi;
 use rhino_core::{native, AxisKind, AxisSource, Capture, Engine, Inputs, Profiles};
 use rhino_input::{discover, merge_report, Descriptors, DeviceKind, RhinoHid};
+mod persistence;
 
 const USAGE: &str = "\
 rhino — Saitek X-55 Rhino profile engine
@@ -18,10 +19,14 @@ usage:
                               read or set live LED brightness in percent
   rhino run [options]         monitor physical HID values and buttons
   rhino buttons [options]     monitor physical button changes and MODE dial
+  rhino hid-read SOURCE [--out PATH]   query MI_02 directly without vendor software
+  rhino curve-snapshot NEW_DIR         query all nine axes twice over MI_02
+  rhino curve-compare BEFORE AFTER     compare two snapshot directories offline
+  rhino curve-table SOURCE --settings PATH --out FILE   generate offline bulk data
   rhino native-read SOURCE [--out PATH]
-                              print device settings as JSON or save a new file
+                              direct HID by default, vendor reference with vendor-bridge
   rhino native-apply SOURCE --settings PATH --confirm
-                              write native settings JSON to one physical axis
+                              legacy write (requires vendor-bridge feature)
   rhino profiles [options]    print or re-save local profile JSON
   rhino calibrate [options]   measure controls and save a local profile
 
@@ -55,7 +60,10 @@ fn main() -> ExitCode {
     let result = match command {
         "list-devices" => list_devices(),
         "led" => led(rest),
-        "native-read" => native_read(rest),
+        "native-read" => native_read(rest, false),
+        "hid-read" => native_read(rest, true),
+        "curve-snapshot" | "curve-compare" => persistence::run(command, rest),
+        "curve-table" => curve_table(rest),
         "native-apply" => native_apply(rest),
         "run" => monitor(rest, false),
         "buttons" => monitor(rest, true),
@@ -144,14 +152,48 @@ fn source_arg(args: &[String]) -> Result<AxisSource, String> {
     AxisSource::parse(name).ok_or_else(|| format!("unknown control: {name}"))
 }
 
-fn native_read(args: &[String]) -> Result<(), String> {
+fn curve_table(args: &[String]) -> Result<(), String> {
+    let source = source_arg(args)?;
+    let [flag, path, out, dest] = &args[1..] else {
+        return Err("Expected --settings PATH --out FILE".into());
+    };
+    if flag != "--settings" || out != "--out" {
+        return Err("Expected --settings PATH --out FILE".into());
+    }
+    let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let settings =
+        serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+    let axis = native::x55::Axis::new(source)?;
+    let bytes = axis.table(&settings)?;
+    let packets = axis.bulk_chunks(&bytes)?.len();
+    let mut file = std::fs::File::create_new(dest).map_err(|e| format!("{dest}: {e}"))?;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
+    println!(
+        "Generated {} bytes for {source} offline ({packets} x 64 bytes). No device accessed.",
+        bytes.len()
+    );
+    Ok(())
+}
+
+fn native_read(args: &[String], direct: bool) -> Result<(), String> {
     let source = source_arg(args)?;
     let path = match &args[1..] {
         [] => None,
         [flag, path] if flag == "--out" => Some(path),
-        _ => return Err("usage: rhino native-read SOURCE [--out PATH]".into()),
+        _ => return Err("usage: rhino [hid-read|native-read] SOURCE [--out PATH]".into()),
     };
-    let json = native::read(source)?;
+    let json = if direct {
+        serde_json::to_string(&rhino_input::curve::read(source)?).map_err(|e| e.to_string())?
+    } else {
+        #[cfg(feature = "vendor-bridge")]
+        {
+            native::read(source)?
+        }
+        #[cfg(not(feature = "vendor-bridge"))]
+        {
+            serde_json::to_string(&rhino_input::curve::read(source)?).map_err(|e| e.to_string())?
+        }
+    };
     if let Some(path) = path {
         let mut file = std::fs::OpenOptions::new()
             .create_new(true)
@@ -166,6 +208,7 @@ fn native_read(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(any(test, feature = "vendor-bridge"))]
 fn parse_apply(args: &[String]) -> Result<(AxisSource, &str), String> {
     let source = source_arg(args)?;
     let usage =
@@ -185,6 +228,15 @@ fn parse_apply(args: &[String]) -> Result<(AxisSource, &str), String> {
     }
 }
 
+#[cfg(not(feature = "vendor-bridge"))]
+fn native_apply(_: &[String]) -> Result<(), String> {
+    Err(
+        "Hardware curve writes are disabled in this build. Use curve-table for offline review."
+            .into(),
+    )
+}
+
+#[cfg(feature = "vendor-bridge")]
 fn native_apply(args: &[String]) -> Result<(), String> {
     let (source, path) = parse_apply(args)?;
     let json = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;

@@ -166,6 +166,12 @@ pub struct State {
     error: Option<String>,
 }
 
+impl State {
+    pub fn target_active(&self, foreground: Option<u32>) -> bool {
+        self.enabled && self.target.is_some() && self.target == foreground
+    }
+}
+
 #[derive(Default)]
 pub struct Dispatcher {
     previous: u64,
@@ -178,6 +184,8 @@ pub struct Dispatcher {
 }
 
 impl Dispatcher {
+
+
     fn edges(
         &mut self,
         state: &mut State,

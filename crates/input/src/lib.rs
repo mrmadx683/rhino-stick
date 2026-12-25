@@ -11,11 +11,16 @@ use std::path::PathBuf;
 use hidapi::{HidApi, HidDevice};
 use thiserror::Error;
 
+pub mod bulk;
+pub mod curve;
 pub mod descriptor;
 pub mod lighting;
 #[cfg(windows)]
 mod presence;
+#[cfg(windows)]
+pub use presence::{driver_problems, x55_hid_paths};
 pub mod state;
+pub mod usb;
 
 pub use descriptor::{decode_input, parse_descriptor, Field};
 pub use state::{merge_report, StickState, ThrottleState};
@@ -31,6 +36,8 @@ pub const PID_THROTTLE: u16 = 0xA215;
 
 #[derive(Debug, Error)]
 pub enum InputError {
+    #[error("{0:?} read failed: {1}")]
+    Read(DeviceKind, Box<InputError>),
     #[error("hidapi error: {0}")]
     Hid(#[from] hidapi::HidError),
     #[error("device not found: {0}")]
@@ -283,7 +290,7 @@ impl RhinoHid {
                     Ok(n) => out.push((*kind, buf[..n].to_vec())),
                     Err(e) => {
                         if error.is_none() {
-                            *error = Some(e);
+                            *error = Some(InputError::Read(*kind, Box::new(e)));
                         }
                         break;
                     }

@@ -1,8 +1,10 @@
-//! Bridge to the installed X-55 driver and original axis curve manager.
-//! A short-lived STA process owns the vendor objects for one transaction.
+//! Hardware settings and offline X-55 tables. The legacy bridge is opt-in.
+pub mod x55;
 use crate::AxisSource;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "vendor-bridge")]
 use std::io::Write;
+#[cfg(feature = "vendor-bridge")]
 use std::process::{Command, Stdio};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -34,19 +36,23 @@ impl Settings {
     }
 }
 
+#[cfg(feature = "vendor-bridge")]
 pub fn read(source: AxisSource) -> Result<String, String> {
     invoke(source, None)
 }
 
+#[cfg(feature = "vendor-bridge")]
 pub fn read_settings(source: AxisSource) -> Result<Settings, String> {
     serde_json::from_str(&read(source)?).map_err(|e| format!("Invalid driver response: {e}"))
 }
 
+#[cfg(feature = "vendor-bridge")]
 pub fn apply_settings(source: AxisSource, settings: &Settings) -> Result<String, String> {
     settings.validate()?;
     invoke(source, Some(settings))
 }
 
+#[cfg(feature = "vendor-bridge")]
 fn invoke(source: AxisSource, settings: Option<&Settings>) -> Result<String, String> {
     if matches!(source, AxisSource::NippleX | AxisSource::NippleY) {
         return Err("The X-55 mini-stick supports monitoring only.".into());
@@ -129,6 +135,6 @@ mod tests {
         s.curve = "JCurve".into();
         s.curvature = f64::NAN;
         assert!(s.validate().is_err());
-        assert!(read(AxisSource::NippleY).is_err());
+        assert!(x55::Axis::new(AxisSource::NippleY).is_err());
     }
 }

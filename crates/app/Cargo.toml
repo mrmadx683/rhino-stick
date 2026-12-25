@@ -8,6 +8,9 @@ description = "Rhino X-55 physical device monitor and settings CLI"
 name = "rhino"
 path = "src/main.rs"
 
+[features]
+vendor-bridge = ["rhino-core/vendor-bridge"]
+
 [dependencies]
 rhino-core = { path = "../core" }
 rhino-input = { path = "../input" }

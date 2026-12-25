@@ -244,14 +244,11 @@ impl RhinoApp {
         });
 
         ui.add_space(8.0);
-        let preview = snapshot.filtered[live_source.index()];
+        let preview = live_raw;
         if synced {
             let mapped = cfg.process(preview);
             ui.label(
-                egui::RichText::new(format!(
-                    "raw {live_raw}  →  preview {preview}  →  out {mapped:+.3}"
-                ))
-                .monospace(),
+                egui::RichText::new(format!("raw {live_raw}  →  out {mapped:+.3}")).monospace(),
             );
             ui.add_space(6.0);
         }

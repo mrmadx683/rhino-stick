@@ -1,13 +1,18 @@
 //! Native X-55 monitor and profile editor.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod drivers;
 mod editor;
 mod hardware;
 mod jitter;
 mod lighting;
 mod runtime;
+mod setup;
 mod shortcuts;
 mod theme;
+#[cfg(windows)]
+mod windows_calibration;
 use eframe::egui::{self, vec2, Color32, RichText};
 use rhino_core::{AxisSource, Profiles};
 use runtime::{Shared, Snapshot};
@@ -42,6 +47,8 @@ impl Snapshot {
 }
 
 fn main() -> eframe::Result<()> {
+    #[cfg(windows)]
+    drivers::dispatch();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(theme::icon())
@@ -69,6 +76,12 @@ pub struct RhinoApp {
     hardware: hardware::Panel,
     lights: lighting::Panel,
     shortcuts: shortcuts::Editor,
+    setup_open: bool,
+    #[cfg(windows)]
+    drivers: drivers::Panel,
+    #[cfg(windows)]
+    win_cal: windows_calibration::Panel,
+    reconnect_requested: Option<(u64, std::time::Instant)>,
     trace: std::collections::VecDeque<(f64, f32)>,
     center_tab: usize,
     pub capture_seconds: f64,
@@ -80,7 +93,7 @@ pub struct RhinoApp {
 impl RhinoApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::configure(&cc.egui_ctx);
-        let path = "profiles.json".to_owned();
+        let path = setup::profile_path();
         let (profiles, note) = if std::path::Path::new(&path).exists() {
             match Profiles::load(&path) {
                 Ok(p) => (p, None),
@@ -104,6 +117,12 @@ impl RhinoApp {
             hardware: hardware::Panel::startup(),
             lights: lighting::Panel::new(),
             shortcuts,
+            setup_open: false,
+            #[cfg(windows)]
+            drivers: Default::default(),
+            #[cfg(windows)]
+            win_cal: Default::default(),
+            reconnect_requested: None,
             trace: Default::default(),
             center_tab: 2,
             capture_seconds: 4.,
@@ -139,7 +158,7 @@ impl RhinoApp {
                         if response.clicked() && self.axis != i && !self.hardware.busy() {
                             self.axis = i;
                             self.trace.clear();
-                            self.hardware = Default::default();
+                            self.hardware = hardware::Panel::startup();
                         }
                         let p = ui.painter();
                         if i == self.axis || response.hovered() {
@@ -289,7 +308,7 @@ impl RhinoApp {
                                     },
                                 );
                                 let id = (i + offset - 1) as usize;
-                                if response.clicked() && !dial {
+                                if response.clicked() && !dial && !self.hardware.writing() {
                                     response.surrender_focus();
                                     self.center_tab = 2;
                                     self.shortcuts.select(id, s.dial_slot.unwrap_or(0));
@@ -458,13 +477,30 @@ impl eframe::App for RhinoApp {
         }
 
         let snapshot = self.shared.snapshot();
+        if self.hardware.writing() && ui.ctx().input(|i| i.viewport().close_requested()) {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         if self.hardware.poll() {
+            self.trace.clear();
             self.shared.jitter.lock().unwrap().invalidate(self.axis);
         }
         self.lights
             .poll([snapshot.stick, snapshot.throttle], self.center_tab == 3);
 
         self.top_bar(ui, &snapshot);
+        setup::show(
+            ui.ctx(),
+            &mut self.setup_open,
+            &snapshot,
+            &self.shared,
+            #[cfg(windows)]
+            &mut self.win_cal,
+            #[cfg(windows)]
+            &mut self.drivers,
+        );
+        #[cfg(windows)]
+        self.drivers.show(ui.ctx());
 
         if self.center_tab < 2 {
             self.live_panel(ui, &snapshot);
@@ -481,7 +517,7 @@ impl eframe::App for RhinoApp {
             .show(ui, |ui| {
                 if self.center_tab == 2 {
                     self.shortcuts
-                        .show(ui, &self.shared.shortcuts, snapshot.dial_slot);
+                        .show(ui, &self.shared.shortcuts, snapshot.dial_slot, || {});
                     return;
                 }
                 self.shortcuts.leave(&self.shared.shortcuts);
@@ -512,7 +548,19 @@ impl eframe::App for RhinoApp {
                 }
                 ui.label(RichText::new(NAMES[self.axis]).size(25.).strong());
                 let source = AxisSource::ALL[self.axis];
-                ui.colored_label(MUTED, source.label());
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(MUTED, source.label());
+                    #[cfg(windows)]
+                    if ui
+                        .add_enabled(
+                            !self.hardware.busy(),
+                            egui::Button::new("Windows calibration"),
+                        )
+                        .clicked()
+                    {
+                        self.win_cal.open(self.axis < 3);
+                    }
+                });
                 ui.add_space(8.);
                 egui::ScrollArea::vertical()
                     .id_salt((self.axis, self.center_tab))
@@ -534,6 +582,8 @@ impl eframe::App for RhinoApp {
                         }
                     });
             });
+        #[cfg(windows)]
+        self.win_cal.show(ui.ctx());
         if self.profiles != self.pushed {
             self.shared.set_profiles(self.profiles.clone());
             self.pushed = self.profiles.clone();
@@ -546,6 +596,7 @@ impl eframe::App for RhinoApp {
 
 impl Drop for RhinoApp {
     fn drop(&mut self) {
+        self.hardware.finish_write();
         self.shared.request_quit();
         // Wait (bounded) for the worker to close HID handles,
         // so a relaunch does not hit "device already in use". The worker now polls

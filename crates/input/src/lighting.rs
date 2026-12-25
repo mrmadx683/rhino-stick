@@ -24,6 +24,7 @@ fn reply(data: &[u8]) -> Option<u8> {
 
 /// Read the device brightness, optionally changing it before reading back.
 pub fn brightness(kind: DeviceKind, level: Option<u8>) -> Result<u8, String> {
+    let _guard = crate::curve::lock()?;
     let packet = command(level)?;
     let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
     let devices = discover(&api);

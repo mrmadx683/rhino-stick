@@ -33,6 +33,8 @@ impl CalibrationState {
 /// Everything the UI needs to draw one frame of live data.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
+    pub driver_codes: [Option<u32>; 2],
+    pub driver_checks: u64,
     pub devices_open: bool,
     /// Whether each controller main interface is currently present.
     pub stick: bool,
@@ -45,7 +47,6 @@ pub struct Snapshot {
     pub dial_slot: Option<usize>,
     /// Latest raw readings, in `AxisSource::ALL` order.
     pub raw: [i32; rhino_core::AxisSource::ALL.len()],
-    pub filtered: [i32; rhino_core::AxisSource::ALL.len()],
     /// Raw merged physical button mask.
     pub buttons: u64,
     /// Physical hat switches as centidegrees (-1 = released), stick hat first.
@@ -57,6 +58,8 @@ pub struct Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            driver_codes: [None; 2],
+            driver_checks: 0,
             devices_open: false,
             stick: false,
             throttle: false,
@@ -64,7 +67,6 @@ impl Default for Snapshot {
             throttle_synced: false,
             dial_slot: None,
             raw: [0; rhino_core::AxisSource::ALL.len()],
-            filtered: [0; rhino_core::AxisSource::ALL.len()],
             buttons: 0,
             // A released hat, not "pressed north", so the panel reads correctly
             // before the first report arrives.
@@ -82,6 +84,7 @@ pub struct Shared {
     profiles: Mutex<Profiles>,
     snapshot: Mutex<Snapshot>,
     quit: AtomicBool,
+    reconnect: AtomicBool,
     /// Pending `(source, seconds)` calibration request.
     calibration_request: Mutex<Option<(AxisSource, f64)>>,
     /// Profiles produced by a finished calibration, picked up by the UI.
@@ -96,6 +99,7 @@ impl Shared {
             profiles: Mutex::new(profiles),
             snapshot: Mutex::new(Snapshot::default()),
             quit: AtomicBool::new(false),
+            reconnect: AtomicBool::new(false),
             calibration_request: Mutex::new(None),
             calibrated: Mutex::new(None),
         })
@@ -115,6 +119,10 @@ impl Shared {
 
     pub fn request_quit(&self) {
         self.quit.store(true, Ordering::Relaxed);
+    }
+
+    pub fn reconnect(&self) {
+        self.reconnect.store(true, Ordering::Release);
     }
 
     pub fn request_calibration(&self, source: AxisSource, seconds: f64) {
@@ -153,30 +161,54 @@ struct Devices {
     throttle_synced: bool,
     /// Last HID read error, surfaced to the UI instead of freezing values.
     io_error: Option<rhino_input::InputError>,
+    driver_codes: [Option<u32>; 2],
+    checks: u64,
+    last_probe: Option<Instant>,
+}
+
+fn clear_input(inputs: &mut Inputs, kind: DeviceKind) {
+    const STICK_MASK: u64 = (1 << rhino_core::STICK_BUTTON_COUNT) - 1;
+    match kind {
+        DeviceKind::Stick => {
+            inputs.stick = [0; 3];
+            inputs.hats[0] = rhino_core::POV_RELEASED;
+            inputs.buttons &= !STICK_MASK;
+        }
+        DeviceKind::Throttle => {
+            inputs.throttle = [0; 2];
+            inputs.aux = [0; 4];
+            inputs.nipple = [0; 2];
+            inputs.buttons &= STICK_MASK;
+        }
+    }
 }
 
 impl Devices {
     fn open() -> Result<Self, String> {
         let api = hidapi::HidApi::new().map_err(|e| format!("could not start hidapi: {e}"))?;
-        let mut hid = RhinoHid::open_all(&api).map_err(|e| e.to_string())?;
-        let descriptors =
-            Descriptors::read(&mut hid).map_err(|e| format!("report descriptor: {e}"))?;
-        Ok(Self {
+        let mut result = Self {
             api,
-            hid,
-            descriptors,
+            hid: RhinoHid {
+                devices: Default::default(),
+            },
+            descriptors: Descriptors::default(),
             inputs: Inputs::default(),
             stick_synced: false,
             throttle_synced: false,
             io_error: None,
-        })
+            driver_codes: [None; 2],
+            checks: 0,
+            last_probe: None,
+        };
+        result.maintain(false);
+        Ok(result)
     }
 
     fn poll(&mut self) {
-        self.poll_with(|_, _, _| {});
+        self.poll_with(|_, _, _, _| {});
     }
 
-    fn poll_with(&mut self, mut report_ready: impl FnMut(&Inputs, bool, DeviceKind)) {
+    fn poll_with(&mut self, mut report_ready: impl FnMut(&Inputs, bool, DeviceKind, usize)) {
         for (kind, report) in self.hid.poll_main(&mut self.io_error) {
             merge_report(kind, &report, &self.descriptors, &mut self.inputs);
             let first = match kind {
@@ -187,7 +219,7 @@ impl Devices {
                 DeviceKind::Stick => self.stick_synced = true,
                 DeviceKind::Throttle => self.throttle_synced = true,
             }
-            report_ready(&self.inputs, first, kind);
+            report_ready(&self.inputs, first, kind, report.len());
         }
     }
 
@@ -211,29 +243,72 @@ impl Devices {
         added > 0 || dropped > 0
     }
 
-    fn maintain(&mut self) -> bool {
+    fn invalidate(&mut self, kind: DeviceKind) {
+        clear_input(&mut self.inputs, kind);
+        match kind {
+            DeviceKind::Stick => {
+                self.stick_synced = false;
+                self.descriptors.stick.clear();
+            }
+            DeviceKind::Throttle => {
+                self.throttle_synced = false;
+                self.descriptors.throttle.clear();
+            }
+        }
+    }
+
+    fn maintain(&mut self, force: bool) -> bool {
+        self.checks += 1;
+        // A manual reload with two working devices reopens both. When one
+        // is missing, leave the other handle and its last report alone.
+        let reopen =
+            force && !self.descriptors.stick.is_empty() && !self.descriptors.throttle.is_empty();
+        if reopen {
+            self.hid.devices.clear();
+        }
         #[cfg(windows)]
         let changed = self.hid.sync_inputs(&self.api);
         #[cfg(not(windows))]
-        let changed = self.sync_inputs();
-        if changed {
-            match Descriptors::read(&mut self.hid) {
-                Ok(descriptors) => self.descriptors = descriptors,
-                Err(e) => {
-                    // Keep the old tables but flag the problem: publishing values
-                    // decoded with stale offsets is worse than showing an error.
-                    if self.io_error.is_none() {
-                        self.io_error = Some(e);
-                    }
+        let changed = [self.sync_inputs(); 2];
+        let mut updated = false;
+        for (i, kind) in [DeviceKind::Stick, DeviceKind::Throttle]
+            .into_iter()
+            .enumerate()
+        {
+            if !reopen && !changed[i] {
+                continue;
+            }
+            updated = true;
+            self.invalidate(kind);
+            let Some(dev) = self.hid.main_of(kind) else {
+                continue;
+            };
+            match dev.read_descriptor() {
+                Ok(fields) if !fields.is_empty() => match kind {
+                    DeviceKind::Stick => self.descriptors.stick = fields,
+                    DeviceKind::Throttle => self.descriptors.throttle = fields,
+                },
+                _ => {
+                    // A partially started interface must be retried, never
+                    // decoded with a descriptor from the previous handle.
+                    self.hid.devices.remove(&(kind, 0));
                 }
             }
-            // Do not keep publishing an unplugged controller's last position.
-            self.inputs = Inputs::default();
-            self.stick_synced = false;
-            self.throttle_synced = false;
-            return true;
         }
-        false
+        #[cfg(windows)]
+        if !self.descriptors.stick.is_empty() && !self.descriptors.throttle.is_empty() {
+            self.driver_codes = [None; 2];
+            self.last_probe = None;
+        } else if updated
+            || force
+            || self
+                .last_probe
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(4))
+        {
+            self.driver_codes = rhino_input::driver_problems();
+            self.last_probe = Some(Instant::now());
+        }
+        updated
     }
 
     /// Raw readings in `AxisSource::ALL` order. Derived from `sample()` so the
@@ -288,9 +363,11 @@ fn worker(shared: Arc<Shared>) {
         }
 
         // Hot-plug refresh, twice a second at most.
-        if last_maintenance.elapsed() >= Duration::from_millis(500) {
+        let force = shared.reconnect.swap(false, Ordering::Acquire);
+        if force || last_maintenance.elapsed() >= Duration::from_millis(500) {
             let devices = devices.as_mut().expect("opened above");
-            if devices.maintain() {
+            if devices.maintain(force) {
+                shared.snapshot.lock().unwrap().error = None;
                 *shared.jitter.lock().unwrap() = Default::default();
                 keys.reset();
                 mode = ModeTracker::new(3);
@@ -304,7 +381,8 @@ fn worker(shared: Arc<Shared>) {
             keys.reset();
             shared.shortcuts.lock().unwrap().enabled = false;
             *shared.snapshot.lock().unwrap() = Snapshot {
-                error: Some("Controllers disconnected".into()),
+                driver_codes: devices.driver_codes,
+                driver_checks: devices.checks,
                 ..Default::default()
             };
             std::thread::sleep(Duration::from_millis(100));
@@ -321,15 +399,23 @@ fn worker(shared: Arc<Shared>) {
             mode.position().map(usize::from)
         };
         let mut jitter = shared.jitter.lock().unwrap();
-        devices.poll_with(|inputs, first, kind| {
+        devices.poll_with(|inputs, first, kind, _len| {
             jitter.report(kind, inputs);
             let stable = stick_only || mode_from_buttons(inputs.buttons).map(usize::from) == slot;
             keys.update(&mut mapped, inputs, slot.filter(|_| stable), focused, first);
         });
-        let filtered = jitter.tick(devices.raw());
+        jitter.tick();
         drop(jitter);
         // A dead handle (unplug) must not look like "no input": show it once.
         if let Some(e) = devices.io_error.take() {
+            // A quick USB reset may reuse the same path before the next
+            // presence scan. Drop the failed handle so it can be reopened.
+            if let rhino_input::InputError::Read(kind, _) = &e {
+                devices.hid.devices.remove(&(*kind, 0));
+                devices.invalidate(*kind);
+                devices.last_probe = None;
+                mode = ModeTracker::new(3);
+            }
             shared.jitter.lock().unwrap().interrupt();
             keys.reset();
             mapped.enabled = false;
@@ -363,8 +449,9 @@ fn worker(shared: Arc<Shared>) {
                 snapshot.error = None;
             }
             snapshot.dial_slot = slot;
+            snapshot.driver_codes = devices.driver_codes;
+            snapshot.driver_checks = devices.checks;
             snapshot.raw = devices.raw();
-            snapshot.filtered = filtered;
             snapshot.buttons = devices.inputs.buttons;
             snapshot.hats = devices.inputs.hats;
             snapshot.stick = present.0;
@@ -465,5 +552,62 @@ fn calibrate(shared: &Shared, devices: &mut Devices, source: AxisSource, seconds
             source.label(),
             capture.span()
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn losing_stick_does_not_zero_a_stationary_throttle() {
+        let mut inputs = Inputs {
+            stick: [42; 3],
+            throttle: [502, 604],
+            buttons: 1 | (1 << 25) | (1 << 45),
+            ..Default::default()
+        };
+        inputs.hats[0] = 9000;
+        clear_input(&mut inputs, DeviceKind::Stick);
+        assert_eq!(inputs.stick, [0; 3]);
+        assert_eq!(inputs.hats[0], rhino_core::POV_RELEASED);
+        assert_eq!(inputs.throttle, [502, 604]);
+        assert_eq!(inputs.buttons, (1 << 25) | (1 << 45));
+    }
+
+    #[test]
+    fn losing_throttle_preserves_stick_and_clears_mode_switch() {
+        let mut inputs = Inputs {
+            stick: [991; 3],
+            throttle: [400, 600],
+            buttons: 4 | (1 << 45),
+            ..Default::default()
+        };
+        clear_input(&mut inputs, DeviceKind::Throttle);
+        assert_eq!(inputs.stick, [991; 3]);
+        assert_eq!(inputs.buttons, 4);
+        assert_eq!(inputs.throttle, [0; 2]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires both physical X-55 controls"]
+    fn physical_driver_startup_and_reconnect() {
+        assert_eq!(rhino_input::driver_problems(), [None; 2]);
+        let mut dev = Devices::open().unwrap();
+        for pass in 0..2 {
+            if pass == 1 {
+                assert!(dev.maintain(true));
+            }
+            assert!(!dev.descriptors.stick.is_empty() && !dev.descriptors.throttle.is_empty());
+            let end = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < end {
+                dev.poll();
+                assert!(dev.io_error.is_none());
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            println!("Pass {pass} stick {} fields, throttle {} fields. Reports received from stick {}, throttle {}",dev.descriptors.stick.len(),dev.descriptors.throttle.len(),dev.stick_synced, dev.throttle_synced);
+            assert!(!dev.maintain(false));
+        }
     }
 }

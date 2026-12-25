@@ -1,0 +1,36 @@
+; Inactive x64 packaging template. Requires release version, validation and signed catalog.
+; Only the two vendor bulk interfaces use WinUSB. No vendor driver binary.
+[Version]
+Signature = "$Windows NT$"
+Class = USBDevice
+ClassGUID = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider = %Provider%
+DriverVer = @DATE@,@VERSION@
+CatalogFile = rhino-bulk.cat
+PnpLockdown = 1
+
+[Manufacturer]
+%Provider% = Rhino,NTamd64
+
+[Rhino.NTamd64]
+%Stick% = Bulk, USB\VID_0738&PID_2215&MI_01
+%Throttle% = Bulk, USB\VID_0738&PID_A215&MI_01
+
+[Bulk.NT]
+Include = winusb.inf
+Needs = WINUSB.NT
+
+[Bulk.NT.Services]
+Include = winusb.inf
+Needs = WINUSB.NT.Services
+
+[Bulk.NT.HW]
+AddReg = BulkInterface
+
+[BulkInterface]
+HKR,,DeviceInterfaceGUIDs,0x00010000,"{1826518b-e8a1-4072-93f1-15b424bd39f5}"
+
+[Strings]
+Provider = "Rhino"
+Stick = "X-55 Stick Curve Interface"
+Throttle = "X-55 Throttle Curve Interface"

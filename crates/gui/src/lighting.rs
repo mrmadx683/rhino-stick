@@ -27,6 +27,20 @@ mod tests {
     }
 
     #[test]
+    fn verified_change_preserves_disconnected_peer() {
+        let mut panel = Panel::new();
+        panel.path = Some(std::env::temp_dir().join(format!("rhino-auto-{}.json",std::process::id())));
+        panel.saved = [Some(75), Some(25)];
+        let lamp = &mut panel.lamps[1];
+        lamp.present = true;
+        lamp.user_change = true;
+        lamp.actual = Some(0);
+        panel.poll([false,true],false);
+        assert_eq!(panel.saved,[Some(75),Some(0)]);
+        fs::remove_file(panel.path.unwrap()).unwrap();
+    }
+
+    #[test]
     fn remember_and_forget_only_update_local_settings() {
         let path = std::env::temp_dir().join(format!("rhino-lights-{}.json", std::process::id()));
         let mut panel = Panel::new();
@@ -46,6 +60,7 @@ struct Lamp {
     actual: Option<u8>,
     slider: u8,
     error: Option<String>,
+    user_change: bool,
     job: Option<JoinHandle<Result<u8, String>>>,
 }
 
@@ -56,7 +71,17 @@ impl Lamp {
         }
         self.error = None;
         let kind = KINDS[index];
-        self.job = Some(std::thread::spawn(move || brightness(kind, value)));
+        self.job = Some(std::thread::spawn(move || {
+            let mut result = brightness(kind, value);
+            if value.is_some() {
+                for delay in [250, 750, 1500] {
+                    if result.is_ok() { break; }
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
+                    result = brightness(kind, value);
+                }
+            }
+            result
+        }));
     }
 
     fn poll(&mut self) {
@@ -95,7 +120,11 @@ pub struct Panel {
 impl Panel {
     pub fn new() -> Self {
         let path = std::env::var_os("LOCALAPPDATA")
-            .map(|p| PathBuf::from(p).join("Rhino").join("lighting.json"));
+            .map(|p| PathBuf::from(p).join("Rhino").join(if cfg!(feature="standalone") {
+                "standalone-lighting.json"
+            } else {
+                "lighting.json"
+            }));
         let saved = path
             .as_ref()
             .and_then(|p| fs::read(p).ok())
@@ -113,19 +142,26 @@ impl Panel {
     }
 
     pub fn poll(&mut self, present: [bool; 2], visible: bool) {
+        let mut levels = self.saved;
         for (index, lamp) in self.lamps.iter_mut().enumerate() {
             lamp.poll();
+            if lamp.job.is_none() && std::mem::take(&mut lamp.user_change) {
+                levels[index] = lamp.actual.or(levels[index]);
+            }
             if lamp.present != present[index] {
                 *lamp = Lamp {
                     present: present[index],
                     ..Lamp::default()
                 };
-                if visible || self.saved[index].is_some() {
-                    lamp.start(index, self.saved[index]);
+                if visible || levels[index].is_some() {
+                    lamp.start(index, levels[index]);
                 }
             } else if visible && !self.visible {
                 lamp.start(index, None);
             }
+        }
+        if levels != self.saved {
+            self.notice = self.remember(levels).err();
         }
         self.visible = visible;
     }
@@ -149,6 +185,7 @@ impl Panel {
         for (i, lamp) in self.lamps.iter_mut().enumerate() {
             if (self.linked || index == i) && lamp.ready() && lamp.actual != Some(value) {
                 lamp.slider = value;
+                lamp.user_change = true;
                 lamp.start(i, Some(value));
             }
         }
@@ -250,7 +287,7 @@ impl Panel {
         }
         ui.add_space(4.);
         ui.heading("On connection");
-        let levels = [self.lamps[0].actual, self.lamps[1].actual];
+        let levels = std::array::from_fn(|i| self.lamps[i].actual.or(self.saved[i]));
         let mut save = None;
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -283,6 +320,6 @@ impl Panel {
         if let Some(e) = &self.notice {
             ui.colored_label(GOLD, format!("Could not save lighting settings. {e}"));
         }
-        ui.colored_label(MUTED,"Remembered levels are applied when Rhino starts or a controller reconnects. Other changes are temporary.");
+        ui.colored_label(MUTED,"Each adjustment is saved after verification. Rhino restores each device at launch and on reconnect.");
     }
 }

@@ -1,98 +1,69 @@
 # Rhino for the Saitek X-55 HOTAS
 
-Rhino is a Windows desktop app for the X-55 stick and throttle. Monitor all 11 analog controls, assign keyboard shortcuts across three modes, measure jitter, adjust LED brightness, and edit hardware response curves. Games use the two physical controllers directly.
+[**Download Rhino 1.0.15 for Windows x64**](https://github.com/mrmadx683/rhino-stick/releases/download/v1.0.15/Rhino-1.0.15-Windows-x64.zip) · [Release notes](https://github.com/mrmadx683/rhino-stick/releases/tag/v1.0.15) · [Driver setup](#driver-setup)
 
-**[Download Rhino beta for Windows x64](https://github.com/mrmadx683/rhino-stick/releases/download/v0.1.0-beta.1/Rhino.zip)** · [Release notes](https://github.com/mrmadx683/rhino-stick/releases)
+Rhino helps you get an X-55 stick and throttle working on Windows, then tune how they feel in your game. It uses the physical controllers and the HID and WinUSB drivers included with Windows. You don't need the Saitek software, vJoy, or a separate runtime.
 
-## Getting started
+## First flight
 
-1. Extract **Rhino.zip** to a writable folder. The GitHub source archives do not include the Windows executables.
-2. Connect the stick and throttle, then open **rhino-gui.exe**. Move the throttle once to synchronize its readings.
-3. Bind the two physical Saitek devices in your game. If you previously used a virtual joystick, reassign those bindings.
+1. Extract the ZIP and run **Rhino.exe**. Connect the stick, throttle, or both.
+2. Move each controller once. Look for **Live** at the top and press a button to see it light up in the input monitor.
+3. Open **Setup help → Game Controllers** to check the axes in Windows. If a device is missing, see [Driver setup](#driver-setup).
+4. Bind your physical axes in the game. For extra commands, use **Button shortcuts** and keep Rhino running.
 
-No vJoy installation is required. Rhino leaves existing drivers and HidHide settings alone. Editing native axis response curves requires the original Mad Catz X-55 software and Saitek drivers. See [Requirements and recovery](#requirements-and-recovery) before writing device settings.
+Upgrading from the beta? Close the old app first. Your saved keyboard assignments stay in your Windows user profile.
 
-## Using the desktop app
+![Button assignments across three throttle modes and the live input monitor](docs/images/shortcuts.png)
 
-Keep the four release files together. Shortcuts and remembered LED levels are stored in `%LOCALAPPDATA%\Rhino`. Back up `profiles.json` before replacing a previous installation.
+*Screenshots show a development build. The public version omits the local Log throttle tool.*
 
-The top bar shows both connection states and the active mode. In the input monitor, a small turquoise dot marks a button with an assignment in at least one mode. A solid highlight shows a held button. Amber marks the current position of the mode dial. In the shortcut grid, **S** means stick and **T** means throttle.
+## Driver setup
 
-### Button shortcuts
+Close games and stop shortcuts. Open **Setup help → Native driver setup**. Scanning is read-only. Leave rows marked **Ready** alone.
 
-1. Open **Button shortcuts**. Press a control on the X-55, then type the shortcut. The editor jumps to the active M1, M2 or M3 cell. You can also click any cell or number in the button monitor. If the dial has no reading, move the throttle to sync it before assigning by physical press.
-2. Repeat for the next button. Right-click a cell to clear it, or use Backspace during capture. Esc cancels. **Undo** reverses the last edit. **Assigned only** filters the list.
-3. For momentary actions, optionally select **Tap only** before enabling shortcuts. Each press sends an 80 ms pulse even if a switch stays on. Leave this off for actions that need a sustained hold.
-4. Click **Enable shortcuts**, switch to the game and press a mapped button there. That first press sends the shortcut and locks output to the foreground application's process. Keep Rhino open or minimized. Stop and re-enable to link a different game. Output starts off each time Rhino opens.
+| If you need… | Check this row | Windows driver |
+| --- | --- | --- |
+| Axes and buttons in games | MI_00 · Game input | Microsoft HID |
+| Hardware curve and dead zone changes | MI_01 · Hardware curves | WinUSB |
+| LED control and curve readings | MI_02 · LEDs & control | Microsoft HID |
 
-Shortcuts follow the button hold. Changing mode or leaving the game releases the keys. The original physical button still reaches the game. Clear conflicting joystick actions there. A game that ignores simulated keyboard input may not respond. Do not run another mapper for the same buttons.
+Choose **Set up** on the affected row and approve the Windows prompt. Rhino verifies the device and saves a local backup before switching one interface. If prompted, unplug just that controller, wait five seconds, reconnect it to the same port and click **Rescan**. Windows may need a restart if the old driver stays loaded.
 
-The grid covers 14 stick buttons, 32 throttle buttons and 8 stick hat directions. Throttle buttons 32–34 select modes. The same shortcut can be used in multiple cells. Changes save automatically to `%LOCALAPPDATA%\Rhino\shortcuts.json` separately from local axis profiles. The old virtual numbers in profiles.json have no keyboard equivalents assigned by default.
+**Roll back** restores the previous binding using the original port and matching package in the Windows Driver Store. A previously blocked driver may still be blocked. Rolling back to **none** removes WinUSB and resets that interface's settings. Rhino skips unknown drivers, duplicate matches and conflicting USB registrations.
 
-### Editing several shortcuts
+## Button shortcuts
 
-Choose **Select multiple** or Ctrl-click a cell to start selecting. Click cells across M1, M2 and M3, press physical buttons, or click a row name to select all three modes. Click **Bind key** and type the new key or chord once. **Delete** clears the selected cells. **Undo** restores the entire previous edit. Esc cancels capture or selection.
+Press a physical button to select its cell, then type the key or combination. The throttle dial selects M1, M2 or M3. Right-click to clear a cell. Use **Select multiple** to bind or delete several assignments together. **Undo** reverses the last edit.
 
-### Anti-jitter
+Choose **Enable shortcuts**, switch to your game and press a mapped control. That first press links shortcuts to the foreground application. Stop and re-enable to switch games. **Tap only** sends a short press for switches that stay on. Games still receive the original physical buttons, so check for duplicate bindings.
 
-Move the throttle once to sync. Leave the stick centered and all controls still, then click **Measure for 4 seconds**. The scan counts only actual reports on each controller. The displayed min, max and span include spikes. A median of three samples rejects isolated spikes before calculating the steady range. Too few reports or movement over 10% of travel skips filtering. A silent throttle can show zero reports.
+## Which changes reach the game?
 
-The scan enables session filters for noisy axes. Compare **Raw** and **Filtered** on the Anti-jitter tab. The local curve preview uses filtered values while calibration and the physical meters retain raw readings. The checkbox toggles a filter, and **Reset filters** clears the local results.
+| Control | Effect |
+| --- | --- |
+| Preview & calibration | Shows a local response curve. Moving a slider here leaves game input unchanged. |
+| Measure jitter | Measures movement at rest and suggests a dead zone for review. |
+| Device curves | **Apply to device** updates the physical axis for all games after confirmation. |
+| Windows calibration | Checks Windows calibration and lets you back up, reset or restore it for one controller. |
 
-Games read the physical controllers directly. For sustained noise near center on S curves or near zero on J curves, **Review dead band** reads the current native settings and proposes an estimate. Check the change and confirm **Apply to device** only if the loss of fine travel is acceptable. Measure again afterward. Dead bands cannot filter random spikes across the full range. Local filtering and resetting filters do not change hardware.
+![Stick X calibration, live input and response curve preview](docs/images/calibration.png)
 
-### LED lighting
+For a noisy axis, let it rest during the four-second **Measure jitter** scan. Review the proposed dead band, then use **Device curves** to adjust dead zone, curvature and saturation. Nine axes support hardware curves. The two mini-stick axes support monitoring and preview only.
 
-Open **LED lighting** to read each controller's current brightness. Drag a slider and release it, or click a preset from **Off** to **Full**. Check **Adjust together** to send the next change to both connected devices. **Refresh** reads both levels again.
+Close other controller editors before applying changes. Keep the controller connected until verification finishes. Rhino saves the original settings and checks the device response twice. To undo, select the same axis and port, choose **Load last backup** and confirm **Apply to device**. Closing Rhino does not undo hardware changes. Persistence after power loss is unverified.
 
-The X-55 supports 0–100% brightness. The lighting controls communicate directly with each device over HID and verify its reply. They do not change RGB colors or save the controller's other settings to EEPROM.
+## LED lighting
 
-**Remember current levels** stores the displayed device readings in `%LOCALAPPDATA%\Rhino\lighting.json`. Rhino restores those levels when it starts or detects a reconnection. Click **Forget** to stop restoring them. This leaves the current lighting unchanged.
+Set the stick and throttle separately or choose **Adjust together**. Rhino remembers each verified adjustment, including **Off**, and restores it on launch or reconnect. Use **Remember current levels** to save existing brightness without moving a slider. **Forget** stops restoration until you save or adjust brightness again.
 
-### Axes
+![Independent stick and throttle brightness sliders and presets](docs/images/lighting.png)
 
-* **Physical axes** shows all eleven controls. The throttle may stay silent until you move a control. The live trace shows the values the device reports.
-* **Device settings** reads Stick X on startup. For another axis, select it and click **Read from device**. Adjust the S or J curve, dead band, curvature, or input and output saturation. **Apply to device** asks for confirmation before changing that axis for all games. Center is preserved. The two mini-stick axes support monitoring and local preview only.
-* **Local preview & calibration** lets you measure travel, edit curves, and save three profiles. The preview uses the input already reported by the controller. Its mathematical curves, legacy button mappings and calibration stay local. Turning the mode dial selects keyboard assignments without uploading hardware settings. Legacy profiles are expanded to eleven controls in memory and only updated on disk when saved.
+## Settings and recovery
 
-## Requirements and recovery
+Open `%LOCALAPPDATA%\Rhino` in File Explorer. Keep the **DriverBackups**, **WindowsCalibration** and **Backups** folders if you plan to restore earlier settings. If a backup is missing, reconnect the controller to its original USB port.
 
-Monitoring uses Windows HID. Hardware settings additionally use Windows PowerShell 5.1, the installed Saitek control and bulk drivers and the original assemblies in
-`C:\Program Files\Mad Catz\X-55 Rhino`. Keep the original software installed. Close its profiler before accessing settings. No vendor binaries are bundled here.
+## Build from source
 
-Rhino reads the current curve before applying a change and saves the previous settings in
-`%LOCALAPPDATA%\Rhino\Backups` with a UTC timestamp and axis name. After upload it checks the device response. If an upload times out or verification fails, read the axis again before retrying. Changes are not automatically rolled back. Restore the corresponding JSON backup with the CLI command below, using the same axis. Hardware writes have not been verified on a live device.
+On Windows x64, install Rust with the MSVC toolchain, Visual Studio C++ Build Tools and the Windows SDK. Run `cargo test --workspace --locked` to test the workspace and `scripts\build-standalone.cmd` to create `target\standalone\Rhino-X55.exe`.
 
-## Command line
-
-Run from the folder containing rhino.exe in PowerShell.
-
-```powershell
-.\rhino.exe list-devices
-.\rhino.exe led
-.\rhino.exe run --seconds 10
-.\rhino.exe buttons --seconds 10
-.\rhino.exe native-read stick_x --out stick_x.json
-```
-
-To change live brightness, use `rhino.exe led stick 25`, `rhino.exe led throttle 50`, or `rhino.exe led both 0`. Omit the percentage to query a device. The CLI leaves remembered desktop settings alone.
-
-To explicitly apply the settings in a saved file to the physical stick X axis, use
-
-```powershell
-.\rhino.exe native-apply stick_x --settings stick_x.json --confirm
-```
-
-Native sources are `stick_x`, `stick_y`, `stick_twist`, `throttle_left`, `throttle_right`, `aux_z`, `aux_rx`, `aux_ry` and `aux_rz`. Hardware settings files contain one axis and use a separate format from profiles.json. Curvature ranges from -100 to 100 percent. Dead band must be below X saturation. Both saturation values range from 0.1 to 100 percent. The center field is informational.
-
-## Building on Windows
-
-Use the Rust MSVC toolchain and Visual Studio C++ build tools. The native helper in scripts/native.ps1 is embedded at compile time.
-
-```powershell
-cargo test --workspace
-cargo build --release -p rhino-app -p rhino-gui
-.\target\release\rhino-gui.exe
-```
-
-The stick is USB 0738:2215 and the throttle is 0738:A215. MI_00 carries game input, MI_02 handles control requests, and MI_01 carries bulk curve uploads. The settings bridge delegates the upload protocol to the original AxisCurveManager. No custom kernel driver or firmware changes are required.
+For protocol details see [USB transfers](docs/x55-bulk.md), [HID command 5](docs/x55-hid-command-5.md) and [persistence research](docs/x55-persistence.md).

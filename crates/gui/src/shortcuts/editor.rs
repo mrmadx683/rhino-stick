@@ -216,7 +216,13 @@ impl Editor {
         self.change(shared, id, m, Some(chord));
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, shared: &Shared, mode: Option<usize>) {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        shared: &Shared,
+        mode: Option<usize>,
+        mut on_enable: impl FnMut(),
+    ) {
         let focused = ui.input(|i| i.focused);
         let (pressed, mut enabled, target, error) = {
             let mut state = shared.lock().unwrap();
@@ -267,6 +273,7 @@ impl Editor {
                     .clicked()
                 {
                     enabled = !enabled;
+                    if enabled { on_enable(); }
                     let mut state = shared.lock().unwrap();
                     state.enabled = enabled;
                     state.target = None;
@@ -482,7 +489,7 @@ mod tests {
             modifiers: egui::Modifiers::CTRL,
         });
         let ctx = egui::Context::default();
-        ctx.run_ui(raw, |ui| editor.show(ui, &shared, Some(0)))
+        ctx.run_ui(raw, |ui| editor.show(ui, &shared, Some(0), || {}))
             .textures_delta
             .clear();
         let bound = load(&path).unwrap();
@@ -519,9 +526,11 @@ mod tests {
         };
         let ctx = egui::Context::default();
         shared.lock().unwrap().last_press = Some((33, Some(2)));
-        ctx.run_ui(Default::default(), |ui| editor.show(ui, &shared, Some(2)))
-            .textures_delta
-            .clear();
+        ctx.run_ui(Default::default(), |ui| {
+            editor.show(ui, &shared, Some(2), || {})
+        })
+        .textures_delta
+        .clear();
         assert_eq!(editor.capture, Some((33, 2)));
         let mut raw = egui::RawInput::default();
         raw.events.push(egui::Event::Key {
@@ -531,7 +540,7 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::CTRL,
         });
-        ctx.run_ui(raw, |ui| editor.show(ui, &shared, Some(2)))
+        ctx.run_ui(raw, |ui| editor.show(ui, &shared, Some(2), || {}))
             .textures_delta
             .clear();
         let table = load(&path).unwrap();
