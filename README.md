@@ -19,13 +19,27 @@ Upgrading from the beta? Close the old app first. Your saved keyboard assignment
 
 ## Driver setup
 
-Close games and stop shortcuts. Open **Setup help → Native driver setup**. Scanning is read-only. Leave rows marked **Ready** alone.
+### 1. Check game input
+
+Open **Setup help** and move each connected controller. **Receiving input** means Rhino is getting reports from that controller. Choose **Game Controllers** to test the axes and buttons in Windows. Lighting and hardware curves use separate interfaces.
+
+![Setup help showing both controllers receiving input and the Game Controllers button](docs/images/setup-help.png)
+
+### 2. Check the driver for the feature you need
+
+Close games and stop shortcuts. Scroll to the top of **Setup help** and select **Native driver setup**. The scan is read-only. Find your device under **X-55 Stick** or **X-55 Throttle**.
 
 | If you need… | Check this row | Windows driver |
 | --- | --- | --- |
 | Axes and buttons in games | MI_00 · Game input | Microsoft HID |
 | Hardware curve and dead zone changes | MI_01 · Hardware curves | WinUSB |
 | LED control and curve readings | MI_02 · LEDs & control | Microsoft HID |
+
+![Native driver setup showing Ready rows for the stick and throttle and available rollback buttons](docs/images/driver-setup.png)
+
+The visible rows are already **Ready**. Leave them alone. **Roll back** means a backup is available. The numbered INF filenames vary by PC. Scroll down to see the throttle’s **MI_02** row and **Rescan**.
+
+### 3. Switch a driver if needed
 
 Choose **Set up** on the affected row and approve the Windows prompt. Rhino verifies the device and saves a local backup before switching one interface. If prompted, unplug just that controller, wait five seconds, reconnect it to the same port and click **Rescan**. Windows may need a restart if the old driver stays loaded.
 
