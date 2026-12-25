@@ -1,6 +1,6 @@
 # Rhino for the Saitek X-55 HOTAS
 
-[**Download Rhino 1.0.15 for Windows x64**](https://github.com/mrmadx683/rhino-stick/releases/download/v1.0.15/Rhino-1.0.15-Windows-x64.zip) · [Release notes](https://github.com/mrmadx683/rhino-stick/releases/tag/v1.0.15) · [Driver setup](#driver-setup)
+[**Download Rhino 1.0.20 for Windows x64**](https://github.com/mrmadx683/rhino-stick/releases/download/v1.0.20/Rhino-1.0.20-Windows-x64.zip) · [Release notes](https://github.com/mrmadx683/rhino-stick/releases/tag/v1.0.20) · [Driver setup](#driver-setup)
 
 Rhino helps you get an X-55 stick and throttle working on Windows, then tune how they feel in your game. It uses the physical controllers and the HID and WinUSB drivers included with Windows. You don't need the Saitek software, vJoy, or a separate runtime.
 
@@ -17,7 +17,17 @@ Upgrading from the beta? Close the old app first. Your saved keyboard assignment
 
 *Screenshots show a development build. The public version omits the local Log throttle tool.*
 
+## If Rhino won't open
+
+Rhino checks both controllers before opening its window. You can start it with either controller unplugged. If the window fails to open, check the Windows error dialog or paste `%LOCALAPPDATA%\Rhino\startup.txt` into File Explorer to see the latest startup report.
+
+If the error mentions OpenGL, check the graphics driver for your PC or graphics card. Virtual machines can lack OpenGL support even when the host runs Rhino.
+
+To check the controllers without starting the graphics interface, open a terminal in the app folder and run `.\Rhino.exe --check`. This lists Windows interfaces without testing movement or changing drivers. It replaces the latest report, so save any previous error first.
+
 ## Driver setup
+
+Game input works without WinUSB. To apply hardware curves and dead zones, set up WinUSB on **MI_01** for each controller you want to adjust.
 
 ### 1. Check game input
 

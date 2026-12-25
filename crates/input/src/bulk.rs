@@ -14,7 +14,7 @@ fn classify_for(path: &str, class: &str) -> Option<DeviceKind> {
     if !parts.next()?.eq_ignore_ascii_case(r"\\?\usb") {
         return None;
     }
-    let kind = match parts.next()?.to_ascii_uppercase().as_str() {
+    let kind = match crate::interface_name(parts.next()?).as_str() {
         "VID_0738&PID_2215&MI_01" => DeviceKind::Stick,
         "VID_0738&PID_A215&MI_01" => DeviceKind::Throttle,
         _ => return None,

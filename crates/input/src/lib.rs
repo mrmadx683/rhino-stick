@@ -12,6 +12,21 @@ use hidapi::{HidApi, HidDevice};
 use thiserror::Error;
 
 pub mod bulk;
+
+// RemoteFX puts the hardware revision in the instance name. Normalize only
+// the two observed product/revision pairs for matching, never for opening.
+#[cfg(any(windows, test))]
+fn interface_name(name: &str) -> String {
+    let name = name.to_ascii_uppercase();
+    for (pid, rev) in [("2215", "0057"), ("A215", "0077")] {
+        let model = format!("VID_0738&PID_{pid}");
+        if let Some(mi) = name.strip_prefix(&format!("{model}&REV_{rev}&MI_")) {
+            return format!("{model}&MI_{mi}");
+        }
+    }
+    name
+}
+
 pub mod curve;
 pub mod descriptor;
 pub mod lighting;

@@ -9,6 +9,8 @@ mod jitter;
 mod lighting;
 mod runtime;
 mod setup;
+#[cfg(windows)]
+mod startup;
 mod shortcuts;
 mod theme;
 #[cfg(windows)]
@@ -46,9 +48,18 @@ impl Snapshot {
     }
 }
 
-fn main() -> eframe::Result<()> {
-    #[cfg(windows)]
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
     drivers::dispatch();
+    startup::run()
+}
+
+#[cfg(not(windows))]
+fn main() -> eframe::Result<()> {
+    launch()
+}
+
+fn launch() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(theme::icon())
@@ -469,6 +480,8 @@ fn hat_direction(centidegrees: i16) -> &'static str {
 
 impl eframe::App for RhinoApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(windows)]
+        startup::ready();
         // A calibration finished on the worker: adopt the measured values.
         if let Some(profiles) = self.shared.take_calibrated() {
             self.note = Some("calibration applied to M1/M2/M3".to_string());

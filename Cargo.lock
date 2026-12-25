@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "rhino-gui"
-version = "1.0.15"
+version = "1.0.20"
 dependencies = [
  "cc",
  "crc32fast",

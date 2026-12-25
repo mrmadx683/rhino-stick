@@ -37,6 +37,9 @@ pub fn configure(ctx: &Context) {
         .entry(FontFamily::Name("Display".into()))
         .or_insert(base);
     ctx.set_fonts(fonts);
+    // Keep widgets in sync with our painted panels even when Windows
+    // reports its light theme after the first frame.
+    ctx.set_theme(Theme::Dark);
     let mut v = Visuals::dark();
     v.slider_trailing_fill = true;
     v.handle_shape = egui::style::HandleShape::Circle;
@@ -84,6 +87,26 @@ pub fn configure(ctx: &Context) {
             style.text_styles.insert(kind, FontId::proportional(size));
         }
     });
+}
+
+#[test]
+fn windows_theme_changes_keep_rhino_contrast() {
+    let ctx = Context::default();
+    configure(&ctx);
+    for theme in [Theme::Light, Theme::Dark, Theme::Light] {
+        let input = RawInput {
+            system_theme: Some(theme),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let v = ui.visuals();
+            assert_eq!(v.panel_fill, BASE);
+            assert_eq!(v.window_fill, PANEL);
+            assert_eq!(v.text_color(), TEXT);
+            assert_eq!(v.widgets.inactive.weak_bg_fill, TILE);
+        });
+        output.textures_delta.clear();
+    }
 }
 
 pub fn primary(label: &str) -> Button<'_> {

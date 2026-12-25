@@ -26,6 +26,12 @@ fn parent(path: &str, pid: u16) -> Result<String, String> {
     let mut bytes = std::mem::size_of_val(&id) as u32;
     let (mut node, mut ty) = (0, 0);
     let prefix = format!("USB\\VID_0738&PID_{pid:04X}\\");
+    let rev = match pid {
+        crate::PID_STICK => "0057",
+        crate::PID_THROTTLE => "0077",
+        _ => return Err("Unknown X-55 product".into()),
+    };
+    let redirected = format!("USB\\VID_0738&PID_{pid:04X}&REV_{rev}\\");
     // SAFETY: name is NUL-terminated. The property call takes bytes, the ID
     // call takes UTF-16 units. All output storage lives across the calls.
     unsafe {
@@ -53,7 +59,7 @@ fn parent(path: &str, pid: u16) -> Result<String, String> {
             node = next;
             let len = id.iter().position(|&v| v == 0).ok_or("Invalid device ID")?;
             let value = String::from_utf16_lossy(&id[..len]).to_ascii_uppercase();
-            if value.starts_with(&prefix) {
+            if value.starts_with(&prefix) || value.starts_with(&redirected) {
                 return Ok(value);
             }
         }

@@ -43,8 +43,13 @@ S find(const S& hw) {
     std::vector<wchar_t> ids(n+2);
     require(CM_Get_Device_ID_List(nullptr,ids.data(),n,flags) == CR_SUCCESS);
     S result;
+    const S redirected=hw.substr(0,hw.size()-6)+(hw.find(L"PID_2215")!=S::npos?
+        L"&REV_0057":L"&REV_0077")+hw.substr(hw.size()-6);
     for (auto p=ids.data(); *p; p+=wcslen(p)+1) {
-        if (!_wcsnicmp(p,hw.c_str(),hw.size()) && p[hw.size()] == L'\\') {
+        const S instance(p);
+        const auto split=instance.find_last_of(L'\\');
+        const S name=instance.substr(0,split);
+        if (split!=S::npos && (same(name,hw) || same(name,redirected))) {
             require(result.empty(), ERROR_DUP_NAME);
             result=p;
         }
@@ -94,6 +99,8 @@ struct Device {
         require(revision.size()==prefix.size()+10 && same(revision.substr(0,prefix.size()),prefix)
             && same(revision.substr(prefix.size()+4),hw.substr(hw.size()-6))
             && revision.substr(prefix.size(),4).find_first_not_of(L"0123456789abcdefABCDEF")==S::npos);
+        const auto model=id.substr(0,id.find_last_of(L'\\'));
+        require(same(model,hw) || same(model,revision));
         ULONG status=0;
         require(CM_Get_DevNode_Status(&status,&problem,dev.DevInst,0)==CR_SUCCESS);
         ready=(status&DN_STARTED) && !(status&DN_HAS_PROBLEM);

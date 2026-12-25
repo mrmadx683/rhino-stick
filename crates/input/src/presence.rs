@@ -11,7 +11,7 @@ fn x55(path: &str) -> Option<DiscoveredDevice> {
 
 fn x55_hid(path: &str) -> Option<DiscoveredDevice> {
     let name = path.split('#').nth(1)?;
-    let (pid, mi_index) = match name.to_ascii_uppercase().as_str() {
+    let (pid, mi_index) = match crate::interface_name(name).as_str() {
         "VID_0738&PID_2215&MI_00" => (PID_STICK, 0),
         "VID_0738&PID_A215&MI_00" => (PID_THROTTLE, 0),
         "VID_0738&PID_2215&MI_02" => (PID_STICK, 2),
@@ -85,7 +85,7 @@ fn input_node(id: &str) -> Option<usize> {
     if !matches!(parts.next()?.to_ascii_uppercase().as_str(), "HID" | "USB") {
         return None;
     }
-    match parts.next()?.to_ascii_uppercase().as_str() {
+    match crate::interface_name(parts.next()?).as_str() {
         "VID_0738&PID_2215&MI_00" => Some(0),
         "VID_0738&PID_A215&MI_00" => Some(1),
         _ => None,
@@ -192,6 +192,19 @@ mod tests {
             assert!(x55(&path.replace("0738", "044F")).is_none());
         }
         assert!(x55(r"\\?\HID#VID_1234&PID_0001&MI_00#keyboard").is_none());
+    }
+    #[test]
+    fn redirected_x55_ids_keep_their_original_paths() {
+        for (pid, rev, index) in [("2215", "0057", 0), ("A215", "0077", 1)] {
+            let name = format!("VID_0738&PID_{pid}&REV_{rev}&MI_00");
+            let path = format!(r"\\?\HID#{name}#sample");
+            assert_eq!(input_node(&format!(r"HID\{name}\sample")), Some(index));
+            assert_eq!(x55(&path).unwrap().path, std::path::PathBuf::from(&path));
+            assert!(x55_hid(&path.replace("MI_00", "MI_02")).is_some());
+            assert!(x55_hid(&path.replace("MI_00", "MI_01")).is_none());
+            assert!(x55(&path.replace(rev, "9999")).is_none());
+            assert!(x55(&path.replace("MI_00", "MI_00&COL01")).is_none());
+        }
     }
     #[test]
     fn windows_interface_list_matches_initial_discovery() {

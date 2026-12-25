@@ -1,6 +1,6 @@
 [package]
 name = "rhino-gui"
-version = "1.0.15"
+version = "1.0.20"
 edition = "2021"
 description = "Rhino X-55 desktop profile editor and live monitor"
 

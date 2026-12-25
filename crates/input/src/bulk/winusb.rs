@@ -210,7 +210,8 @@ fn inspect(path: &str, kind: DeviceKind, listen: bool) -> io::Result<Observation
     }
 }
 
-pub(crate) fn paths() -> Result<Vec<(DeviceKind, String)>, String> {
+/// Enumerate registered X-55 WinUSB interfaces without opening either device.
+pub fn paths() -> Result<Vec<(DeviceKind, String)>, String> {
     crate::presence::interface_paths(GUID_ID, |path| {
         classify_for(path, CLASS).map(|kind| (kind, path.to_owned()))
     })
