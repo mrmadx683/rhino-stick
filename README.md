@@ -21,7 +21,7 @@ Upgrading from the beta? Close the old app first. Your saved keyboard assignment
 
 Rhino checks both controllers before opening its window. You can start it with either controller unplugged. If the window fails to open, check the Windows error dialog or paste `%LOCALAPPDATA%\Rhino\startup.txt` into File Explorer to see the latest startup report.
 
-If the error mentions OpenGL, check the graphics driver for your PC or graphics card. Virtual machines can lack OpenGL support even when the host runs Rhino.
+If the error mentions OpenGL, check the graphics driver for your PC or graphics card.
 
 To check the controllers without starting the graphics interface, open a terminal in the app folder and run `.\Rhino.exe --check`. This lists Windows interfaces without testing movement or changing drivers. It replaces the latest report, so save any previous error first.
 
