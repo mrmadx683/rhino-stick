@@ -49,9 +49,9 @@ Open **Setup help → Native driver setup**. Scroll to the top of Setup help if 
 | Apply curves, dead zones or saturation | MI_01 · Hardware curves | **Set up WinUSB** |
 | Adjust LEDs or read current curves | MI_02 · LEDs & control | **Set up Microsoft HID** |
 
-**Ready means you're done with that row.** In this example, both controllers are fully set up. Scroll down if you can't see **Rescan**.
+**Before setup** — If **MI_01** says **No driver · Install WinUSB**, game input can still work. The upper **Set up WinUSB** button is for the stick. The lower one is for the throttle. Only set up the controllers you want to adjust.
 
-![Native driver setup showing all three rows Ready for each controller and Rescan at the bottom](docs/images/driver-setup.png)
+![Native driver setup showing separate Set up WinUSB buttons on the stick and throttle MI_01 rows](docs/images/winusb-setup.png)
 
 ### 3. Change only the row that needs setup
 
@@ -59,6 +59,10 @@ Open **Setup help → Native driver setup**. Scroll to the top of Setup help if 
 2. Approve the Windows prompt. Rhino backs up the current driver selection before switching. Keep the controller plugged in while it works.
 3. If Rhino requests a reconnect, unplug **only that controller**, wait five seconds and reconnect it to the same USB port. Click **Rescan** and check for **Ready**. If Windows requests a restart, save your work first.
 4. For hardware curves, open **Device curves**, select an axis and click **Read from device**. Look for **WinUSB ready**. For game input, repeat the Windows test in step 1.
+
+**After setup** — Look for **Ready** on the row you changed. This example shows both controllers fully configured. Scroll down if you can't see **Rescan**.
+
+![Native driver setup showing all three rows Ready for each controller and Rescan at the bottom](docs/images/driver-setup.png)
 
 If the row isn't **Ready** and there's no **Set up** button, check the message on that row. Rhino skips unknown drivers, duplicate devices and conflicting registrations. Don't change a USB hub or parent device.
 
